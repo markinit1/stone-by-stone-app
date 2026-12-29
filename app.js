@@ -14,6 +14,8 @@
   const val = (id) => ($(id) ? $(id).value.trim() : '');
   const numIn = (id, max) => { const t = val(id).replace(/,/g, ''); if (t === '') return null; const n = Number(t); return Number.isFinite(n) && n >= 0 && n <= max ? n : NaN; };
   const newId = () => db.collection('x').doc().id;
+  // Only #app scrolls. iPhones misplace pinned bars when the page itself scrolls and a keyboard closes.
+  const scrollTo = (x, y) => { $('app').scrollTop = y; }, where = () => $('app').scrollTop;
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
   const S = { user: undefined, profile: undefined, goals: [], days: {}, foods: [], date: C.dateStr(new Date()), today: C.dateStr(new Date()), screen: 'today', sheet: null, err: '', busy: false, auth: 'in', food: null, form: null, setup: null, shown: 0 };
@@ -234,7 +236,8 @@
     return '';
   }
   const TABS = [['today', 'Today', '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="16" width="18" height="6" rx="3"/><rect x="5.5" y="9.5" width="13" height="5.5" rx="2.7"/><rect x="8" y="3.5" width="8" height="5" rx="2.5"/></svg>'], ['goals', 'Goals', svg('M6 21 V4 H18 L15 8.5 L18 13 H6')], ['food', '', ''], ['day', 'Food', svg('M7 3 V10 M4.5 3 V8 A2.5 2.5 0 0 0 9.5 8 V3 M7 10 V21 M17 21 V3 C14.5 4 13.5 7 13.5 10 V13 H17')], ['settings', 'Settings', svg('M3 7 H12 M18 7 H21 M3 17 H6 M12 17 H21 M12 7 A3 3 0 1 0 18 7 A3 3 0 1 0 12 7 M6 17 A3 3 0 1 0 12 17 A3 3 0 1 0 6 17')]];
-  const nav = () => `<nav aria-label="Main"><div class="wrap">${TABS.map(([k, n, i]) => (k === 'food' ? `<button class="plus" data-a="go" data-v="food" aria-label="Add food">${svg('M12 4 V20 M4 12 H20', 26, 2.8)}</button>` : `<button data-a="go" data-v="${k}"${S.screen === k || (k === 'goals' && S.screen === 'form') ? ' aria-current="page"' : ''}>${i}${n}</button>`)).join('')}</div></nav>`;
+  const drawNav = () => { const on = S.user && S.profile && !S.locked; $('nav').hidden = !on; $('nav').innerHTML = on ? nav() : ''; };
+  const nav = () => `<div class="wrap">${TABS.map(([k, n, i]) => (k === 'food' ? `<button class="plus" data-a="go" data-v="food" aria-label="Add food">${svg('M12 4 V20 M4 12 H20', 26, 2.8)}</button>` : `<button data-a="go" data-v="${k}"${S.screen === k || (k === 'goals' && S.screen === 'form') ? ' aria-current="page"' : ''}>${i}${n}</button>`)).join('')}</div>`;
 
   function render() {
     let page;
@@ -242,14 +245,14 @@
     else if (S.user === undefined || (S.user && S.profile === undefined)) page = '<p class="loading">Loading Stone by Stone</p>';
     else if (!S.user) page = signIn();
     else if (S.profile === null) page = setup();
-    else page = ({ today, food, day: dayFoods, goals, form: goalForm, settings })[S.screen]() + nav();
-    $('app').innerHTML = page;
+    else page = ({ today, food, day: dayFoods, goals, form: goalForm, settings })[S.screen]();
+    $('app').innerHTML = page; drawNav();
     drawSheet();
     if (S.screen === 'food' && S.food && S.food.method === 'scan' && !S.food.item && !S.busy && $('cam')) Scanner.start($('cam'), lookup, (m) => { S.err = m; S.food.method = S.food.method === 'scan' ? 'scan' : S.food.method; showErr(); });
     else Scanner.stop();
   }
   const showErr = () => { const m = document.querySelector('main'); if (!m) return; const old = m.querySelector('.err'); if (old) old.remove(); if (S.err) m.insertAdjacentHTML('afterbegin', err()); };
-  function drawSheet() { const body = S.sheet ? sheet() : ''; if (body) $('toast').hidden = true; $('sheet').hidden = !body; $('sheet').innerHTML = body ? `<div role="dialog" aria-modal="true">${body}</div>` : ''; document.body.style.overflow = body ? 'hidden' : ''; }
+  function drawSheet() { const body = S.sheet ? sheet() : ''; if (body) $('toast').hidden = true; $('sheet').hidden = !body; $('sheet').innerHTML = body ? `<div role="dialog" aria-modal="true">${body}</div>` : ''; }
   // New data arriving must not wipe something being typed
   function refresh() {
     if (S.user && S.profile && !S.locked) {
@@ -259,7 +262,7 @@
     }
     render();
   }
-  function render0() { const page = ({ today, day: dayFoods, goals })[S.screen]; if (page) $('app').innerHTML = page() + nav(); }
+  function render0() { const page = ({ today, day: dayFoods, goals })[S.screen]; if (page) { $('app').innerHTML = page(); drawNav(); } }
 
   let toastT;
   function toast(text, undo) { clearTimeout(toastT); S.undo = undo; $('toast').hidden = false; $('toast').innerHTML = `<span>${esc(text)}</span>${undo ? '<button class="link" data-a="undo">Undo</button>' : ''}`; toastT = setTimeout(() => { $('toast').hidden = true; }, 6000); }
@@ -370,8 +373,8 @@
     authMode: (v) => { S.auth = v; S.err = ''; S.note = ''; render(); },
     google: async () => { S.err = ''; S.note = ''; const p = new firebase.auth.GoogleAuthProvider(); try { await auth.signInWithPopup(p); } catch (e) { if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) { S.err = authMsg(e); render(); } } },
     signOut: () => auth.signOut(),
-    pick: (v) => { keepSetup(); const p = S.setup.picks; if (p.includes(v)) S.setup.picks = p.filter((x) => x !== v); else if (p.length < 7) p.push(v); else S.err = 'Seven is the most. Take one off first.'; const y = scrollY; render(); S.err = ''; scrollTo(0, y); },
-    setupMeals: (v) => { keepSetup(); S.setup.meals = +v; const y = scrollY; render(); scrollTo(0, y); },
+    pick: (v) => { keepSetup(); const p = S.setup.picks; if (p.includes(v)) S.setup.picks = p.filter((x) => x !== v); else if (p.length < 7) p.push(v); else S.err = 'Seven is the most. Take one off first.'; const y = where(); render(); S.err = ''; scrollTo(0, y); },
+    setupMeals: (v) => { keepSetup(); S.setup.meals = +v; const y = where(); render(); scrollTo(0, y); },
     finishSetup: async () => {
       keepSetup(); const s = S.setup; let cal;
       try { cal = calGoal('s-cal'); if (!s.name) throw new Error('Add a name first.'); if (!s.picks.length) throw new Error('Pick at least one goal to start.'); } catch (e) { S.err = e.message; render(); return scrollTo(0, 0); }
@@ -420,10 +423,10 @@
     // goals
     editGoal: (id) => { const g = S.goals.find((x) => x.id === id); S.form = { ...makeGoal('', {}), ...g }; go('form'); },
     idea: (v) => { S.form = makeGoal(v, IDEAS[v]); render(); },
-    gtype: (v) => { keepForm(); const f = S.form; f.type = v; if (v === 'week') f.count = 3; if (v === 'amount') { f.unit = UNITS[f.unit] ? f.unit : 'minutes'; f.count = UNITS[f.unit][1]; } const y = scrollY; render(); scrollTo(0, y); },
-    gunit: (v) => { keepForm(); S.form.unit = v; S.form.count = UNITS[v][1]; const y = scrollY; render(); scrollTo(0, y); },
-    gcount: (v) => { keepForm(); const f = S.form, step = f.type === 'week' || f.kind === 'meals' ? 1 : (UNITS[f.unit] || [1])[0], max = f.type === 'week' ? 7 : f.kind === 'meals' ? 3 : 100000; f.count = Math.min(max, Math.max(step, f.count + v * step)); const y = scrollY; render(); scrollTo(0, y); },
-    gday: (v) => { keepForm(); const d = S.form.days.map((x, i) => (i === +v ? !x : x)); if (d.some(Boolean)) S.form.days = d; const y = scrollY; render(); scrollTo(0, y); },
+    gtype: (v) => { keepForm(); const f = S.form; f.type = v; if (v === 'week') f.count = 3; if (v === 'amount') { f.unit = UNITS[f.unit] ? f.unit : 'minutes'; f.count = UNITS[f.unit][1]; } const y = where(); render(); scrollTo(0, y); },
+    gunit: (v) => { keepForm(); S.form.unit = v; S.form.count = UNITS[v][1]; const y = where(); render(); scrollTo(0, y); },
+    gcount: (v) => { keepForm(); const f = S.form, step = f.type === 'week' || f.kind === 'meals' ? 1 : (UNITS[f.unit] || [1])[0], max = f.type === 'week' ? 7 : f.kind === 'meals' ? 3 : 100000; f.count = Math.min(max, Math.max(step, f.count + v * step)); const y = where(); render(); scrollTo(0, y); },
+    gday: (v) => { keepForm(); const d = S.form.days.map((x, i) => (i === +v ? !x : x)); if (d.some(Boolean)) S.form.days = d; const y = where(); render(); scrollTo(0, y); },
     saveGoal: async () => {
       keepForm(); const f = S.form; f.name = f.name.trim(); if (!f.name) { S.err = 'Give your goal a name.'; render(); return scrollTo(0, 0); }
       const { id, ...g } = f, ref = id ? meDoc().collection('goals').doc(id) : meDoc().collection('goals').doc(), ids = cairnIds();
@@ -463,6 +466,10 @@
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheet) A.sheet(''); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) Scanner.stop(); else { checkDay(); if (S.screen === 'food' && S.food && S.food.method === 'scan' && !S.food.item && $('cam')) render(); } });
+  // After the keyboard closes, undo any leftover shift of the whole page
+  const settle = () => { const v = window.visualViewport, a = document.activeElement; if (a && /INPUT|TEXTAREA/.test(a.tagName)) return; if (window.scrollY || (v && v.offsetTop > 0)) window.scrollTo(0, 0); };
+  document.addEventListener('focusout', () => { setTimeout(settle, 60); setTimeout(settle, 400); });
+  if (window.visualViewport) visualViewport.addEventListener('resize', () => setTimeout(settle, 60));
   setInterval(checkDay, 60000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   window.__sbs = S;
