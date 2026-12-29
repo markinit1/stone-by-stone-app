@@ -10,7 +10,7 @@
     const per = num(n['energy-kcal_serving']) !== null ? '_serving' : '_100g';
     return {
       name: p.product_name || 'Unnamed product', brand: (p.brands || '').split(',')[0].trim(),
-      per: per === '_serving' ? p.serving_size || '1 serving' : '100 g',
+      per: per === '_serving' ? p.serving_size || '1 serving' : '100 g', per100: per === '_100g',
       cal: num(n['energy-kcal' + per]), protein: num(n['proteins' + per]), carbs: num(n['carbohydrates' + per]), fat: num(n['fat' + per])
     };
   }
@@ -26,7 +26,7 @@
     const short = unit.startsWith('m') ? 'ml' : 'g';
     return {
       name: f.description || 'Unnamed product', brand: f.brandName || f.brandOwner || '',
-      per: byWeight ? [f.householdServingFullText, num(f.servingSize) + ' ' + short].filter(Boolean).join(', ') : '100 g',
+      per: byWeight ? [f.householdServingFullText, num(f.servingSize) + ' ' + short].filter(Boolean).join(', ') : '100 g', per100: !byWeight,
       cal: get(1008), protein: get(1003), carbs: get(1005), fat: get(1004)
     };
   }
@@ -38,11 +38,11 @@
   }
 
   async function ask(source, code) {
-    const direct = source === 'off'
-      ? 'https://world.openfoodfacts.org/api/v2/product/' + code + '.json?fields=code,product_name,brands,serving_size,nutriments'
-      : 'https://api.nal.usda.gov/fdc/v1/foods/search?api_key=DEMO_KEY&dataType=Branded&pageSize=10&query=' + code;
     const read = source === 'off' ? readOff : (d) => readUsda(d, code);
-    try { return { food: read(await getJson(direct, source === 'off')), state: 'ok' }; } catch (e) { /* try the backup route */ }
+    // USDA needs a key, so it always goes through our server. Open Food Facts can be asked directly.
+    if (source === 'off') {
+      try { return { food: read(await getJson('https://world.openfoodfacts.org/api/v2/product/' + code + '.json?fields=code,product_name,brands,serving_size,nutriments', true)), state: 'ok' }; } catch (e) { /* try our server */ }
+    }
     try { return { food: read(await getJson('/.netlify/functions/food-lookup?source=' + source + '&code=' + code)), state: 'ok' }; } catch (e) { return { food: null, state: 'error' }; }
   }
 
@@ -56,7 +56,9 @@
   async function lookup(code) {
     const [off, us] = await Promise.all([ask('off', code), usda(code)]);
     const full = (x) => x.food && x.food.cal !== null;
-    const best = full(off) ? 'off' : full(us) ? 'usda' : off.food ? 'off' : us.food ? 'usda' : null;
+    // A real serving size beats "per 100 g"
+    const good = (x) => full(x) && !x.food.per100;
+    const best = good(off) ? 'off' : good(us) ? 'usda' : full(off) ? 'off' : full(us) ? 'usda' : off.food ? 'off' : us.food ? 'usda' : null;
     return { off, usda: us, best, food: best === 'off' ? off.food : best === 'usda' ? us.food : null };
   }
 
