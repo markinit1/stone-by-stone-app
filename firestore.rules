@@ -5,6 +5,10 @@ service cloud.firestore {
     match /users/{uid}/{document=**} {
       allow read, write: if request.auth != null && request.auth.uid == uid;
     }
+    // Reminder times and the phones to alert
+    match /push/{uid} {
+      allow read, write: if request.auth != null && request.auth.uid == uid;
+    }
     // Daily count of AI estimates. It can only go up by one, so the limit can't be reset.
     match /usage/{uid}/days/{day} {
       allow read: if request.auth != null && request.auth.uid == uid;

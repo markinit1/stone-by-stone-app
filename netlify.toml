@@ -1,5 +1,7 @@
 [build]
-  publish = "."
+  # Publish only the app itself, not server code or packages
+  command = "rm -rf dist && mkdir dist && cp *.html *.css *.js manifest.json dist/ && cp -r vendor icons dist/"
+  publish = "dist"
   functions = "netlify/functions"
 
 [[headers]]
@@ -7,3 +9,8 @@
   [headers.values]
     Cache-Control = "no-cache"
     Permissions-Policy = "camera=(self)"
+
+# Water and goal reminders
+[functions."remind"]
+  schedule = "*/15 * * * *"
+

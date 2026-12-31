@@ -4,7 +4,7 @@
     apiKey: 'AIzaSyBTHWK3MGOAPZWZSTS3wuHxTPtdU59pZFw', authDomain: 'stone-by-stone-7ac81.firebaseapp.com', projectId: 'stone-by-stone-7ac81',
     storageBucket: 'stone-by-stone-7ac81.firebasestorage.app', messagingSenderId: '919222064897', appId: '1:919222064897:web:f73b9bdd2851b7696ded00'
   });
-  const auth = firebase.auth(), db = firebase.firestore(), FV = firebase.firestore.FieldValue, C = Core;
+  const auth = firebase.auth(), db = firebase.firestore(), FV = firebase.firestore.FieldValue, C = Core, R = Reminders;
   try { db.enablePersistence({ synchronizeTabs: true }).catch(() => {}); } catch (e) { /* works online only */ }
 
   const $ = (id) => document.getElementById(id);
@@ -18,8 +18,9 @@
   const scrollTo = (x, y) => { $('app').scrollTop = y; }, where = () => $('app').scrollTop;
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-  const S = { user: undefined, profile: undefined, goals: [], days: {}, foods: [], date: C.dateStr(new Date()), today: C.dateStr(new Date()), screen: 'today', sheet: null, err: '', busy: false, auth: 'in', food: null, form: null, setup: null, shown: 0 };
+  const S = { user: undefined, profile: undefined, goals: [], days: {}, foods: [], date: C.dateStr(new Date()), today: C.dateStr(new Date()), screen: 'today', sheet: null, err: '', busy: false, auth: 'in', food: null, form: null, setup: null, shown: 0, past: {}, weights: {}, prog: null, push: null };
   const meDoc = () => db.collection('users').doc(S.user.uid);
+  const pushDoc = () => db.collection('push').doc(S.user.uid), allDays = () => ({ ...S.past, ...S.days });
   let unsub = [], weekUnsub = null, weekKey = '';
 
   // ---------- drawing
@@ -78,7 +79,7 @@
     'Bible reading': { type: 'check', verb: 'I read' }, Prayer: { type: 'check', verb: 'I prayed' }, Walk: { type: 'amount', count: 30, unit: 'minutes' },
     Run: { type: 'week', count: 3 }, 'Read a book': { type: 'amount', count: 20, unit: 'pages' }, Workout: { type: 'week', count: 3 }, Stretch: { type: 'check' }, 'Finish a 5K': { type: 'finish' }
   };
-  const makeGoal = (name, o) => ({ name, type: 'check', count: 1, unit: '', days: DAYS.map(() => true), created: S.today, ...o });
+  const makeGoal = (name, o) => ({ name, type: 'check', count: 1, unit: '', days: DAYS.map(() => true), remind: '', created: S.today, ...o });
   function setup() {
     const s = S.setup || (S.setup = { picks: ['Water', 'Meals logged'], meals: 2, noCal: false });
     return `<div class="top"><div class="wrap"><h1>Set up your cairn</h1><p>Each goal you finish in a day sets one stone. You can change all of this later.</p></div></div><main class="wrap">${err()}
@@ -141,7 +142,7 @@
     <main class="wrap">${err()}
     ${u && !f.item ? `<section class="card row" style="flex-direction:row"><div class="stack grow"><h2>${u.chosen ? 'Usual ' : 'Frequent '}${f.meal.toLowerCase()}</h2><span class="soft">${esc(u.name)}, ${fmt(uc.cal)} cal</span></div><button class="btn sun" data-a="addUsual">Add</button></section>` : ''}
     ${f.item ? itemCard(f) : `<section class="card"><div class="tabs">${[['photo', 'Photo'], ['scan', 'Scan'], ['text', 'Describe']].map(([k, n]) => `<button data-a="method" data-v="${k}" aria-pressed="${f.method === k}">${n}</button>`).join('')}</div>${method(f)}</section>`}
-    <section class="card" style="padding-bottom:6px;gap:6px"><h2>My foods</h2>${S.foods.length ? `<input id="q" type="search" aria-label="Search my foods and meals" placeholder="Search foods and meals" value="${esc(f.q)}" autocomplete="off">` : ''}<div id="found">${foundList(f.q)}</div></section></main>`;
+    <section class="card" style="padding-bottom:6px;gap:6px"><h2>My foods</h2>${S.foods.length ? `<input id="q" type="search" aria-label="Search my foods and meals" placeholder="Search foods and meals" value="${esc(f.q)}" autocomplete="off">` : ''}<div id="found">${foundList(f.q)}</div></section><button class="btn wide line" data-a="go" data-v="day">See ${S.date === S.today ? "today's" : "this day's"} food</button></main>`;
   }
   function method(f) {
     if (S.busy) return `<div class="shot" role="status" style="cursor:default">${S.busy === 'code' ? 'Looking it up' : 'Working out the numbers'}</div>`;
@@ -189,6 +190,7 @@
     <section class="card list">${inC.map((g) => row(g, `<button class="link" data-a="unstone" data-v="${esc(g.id)}">Take out</button>`)).join('') || '<p style="padding:14px 0">No stones yet. Add a goal to start your cairn.</p>'}</section>
     ${rest.length ? `<section class="card" style="gap:6px;padding-bottom:6px"><div class="stack"><h2>Also tracking</h2><p class="soft">These count, but don't hold up your cairn.</p></div><div>${rest.map((g) => row(g, g.type === 'finish' ? '' : `<button class="btn" data-a="stone" data-v="${esc(g.id)}">Give it a stone</button>`)).join('')}</div></section>` : ''}</main>`;
   }
+  const part = (t) => (!t ? 0 : t < '11:00' ? 1 : t < '17:00' ? 2 : 3);
   const UNITS = { pages: [5, 20], minutes: [5, 30], oz: [8, 64], miles: [1, 2], steps: [500, 8000], times: [1, 3] };
   function goalForm() {
     const f = S.form, special = !!f.kind, amt = f.type === 'amount';
@@ -201,6 +203,8 @@
       ${(amt && !special) || f.type === 'check' ? `<div class="chips even">${DAYS.map((d, i) => `<button class="chip" data-a="gday" data-v="${i}" aria-label="${d}" aria-pressed="${f.days[i]}">${d[0]}</button>`).join('')}</div>` : ''}
       ${f.type === 'finish' ? `<label class="field">Finish by, if you have a date<input id="g-by" type="date" min="${S.today}" value="${esc(f.by || '')}"></label>` : ''}
       <p class="soft">${f.kind === 'meals' ? 'Snacks add to your calories but are never required.' : f.kind === 'water' ? 'You can log any amount from Today.' : f.type === 'week' ? 'Any days you like. A rest day never holds up your cairn.' : f.type === 'finish' ? 'One big goal to celebrate. It sits under Also tracking.' : 'On days you turn off, this stone is left out of your cairn.'}</p></section>
+    ${f.type === 'finish' || f.kind === 'water' ? '' : `<section class="card"><h2>Remind me</h2><div class="chips even">${[['', 'None'], ['07:00', 'Morning'], ['12:00', 'Midday'], ['19:00', 'Evening']].map(([v, n]) => chip('gremind', v, n, part(f.remind) === part(v))).join('')}</div>${f.remind ? `<label class="field row" style="flex-direction:row">Exact time<input id="g-at" type="time" step="900" value="${esc(f.remind)}" style="width:150px"></label>${pushOn() ? '' : '<p class="soft">Turn on alerts in Settings to get this on your phone.</p>'}` : ''}</section>`}
+    ${f.kind === 'water' ? '<p class="soft">Water reminders are in Settings.</p>' : ''}
     <button class="btn sun wide" data-a="saveGoal"${S.busy ? ' disabled' : ''}>${f.id ? 'Save changes' : 'Set this goal'}</button>${f.id ? '<button class="link" data-a="sheet" data-v="delGoal">Delete this goal</button>' : ''}</main>`;
   }
 
@@ -210,8 +214,123 @@
     <section class="card"><label class="field">Name<input id="p-name" maxlength="40" value="${esc(p.name)}"></label></section>
     <section class="card"><div class="stack"><h2>Daily food goals</h2><p class="soft">Leave calories empty to track without a goal.</p></div><label class="field">Calories<input id="p-cal" inputmode="numeric" value="${esc(p.calories || '')}"></label><div class="fields" style="grid-template-columns:repeat(3,minmax(0,1fr))">${numField('p-p', 'Protein (g)', m.p)}${numField('p-c', 'Carbs (g)', m.c)}${numField('p-f', 'Fat (g)', m.f)}</div><button class="link" data-a="fillMacros" style="align-self:flex-start">Fill in protein, carbs and fat for me</button></section>
     <button class="btn sun wide" data-a="saveSettings">Save</button>
+    <div id="rem" style="display:flex;flex-direction:column;gap:12px">${remCards()}</div>
     <section class="card"><p>Signed in as <b style="overflow-wrap:anywhere">${esc(S.user.email)}</b></p><button class="btn line wide" data-a="signOut">Sign out</button></section>
     <p class="soft">Barcode data comes from <a href="https://openfoodfacts.org" target="_blank" rel="noopener" style="color:inherit">Open Food Facts</a> (ODbL) and USDA FoodData Central. Photos and descriptions go to Claude, an AI, for the estimate and aren't saved in the app. Estimates can be wrong, so don't rely on them for medical decisions.</p></main>`;
+  }
+
+  // ---------- reminders on this phone
+  const device = (() => { try { return localStorage.sbsDevice || (localStorage.sbsDevice = 'd' + Math.random().toString(36).slice(2, 12)); } catch (e) { return 'd' + Math.random().toString(36).slice(2, 12); } })();
+  const canPush = () => 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+  const isPhoneTab = () => /iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.standalone || matchMedia('(display-mode: standalone)').matches);
+  const pushOn = () => canPush() && Notification.permission === 'granted' && !!(S.push && S.push.subs && S.push.subs[device]);
+  const waterNow = () => S.water || (S.water = R.waterPlan(S.profile));
+  function waterNote(w) {
+    const n = R.waterSlots(w);
+    if (w.mode === 'off') return 'No water reminders.';
+    if (!n.length) return w.mode === 'times' ? 'Add a time to get your first reminder.' : 'Pick an end time that is later than the start.';
+    return `${n.length} ${n.length === 1 ? 'reminder' : 'reminders'} a day${w.mode === 'every' ? ', the last at ' + R.clock(n[n.length - 1]) : ''}. They stop once you reach your goal. Changes here save right away.`;
+  }
+  function remCards() {
+    const w = waterNow(), h = Math.floor(w.gap / 60), m = w.gap % 60, on = pushOn();
+    const alerts = on ? '<p>Alerts are on for this phone.</p><div class="row"><button class="btn grow" data-a="testPush">Send a test</button><button class="btn line grow" data-a="pushOff">Turn off</button></div>'
+      : isPhoneTab() ? '<p>On an iPhone, alerts only work from the Home Screen. In Safari, tap Share, then Add to Home Screen, and open Stone by Stone from there.</p>'
+      : !canPush() ? "<p>This browser can't show alerts.</p>"
+      : Notification.permission === 'denied' ? '<p>Alerts are blocked for this app. Turn them on in your phone settings under Notifications, then come back.</p>'
+      : `<p class="soft">Get your water and goal reminders on this phone.</p><button class="btn dark wide" data-a="pushOn"${S.pushBusy ? ' disabled' : ''}>${S.pushBusy ? 'Turning on' : 'Turn on alerts'}</button>`;
+    return `<section class="card"><h2>Alerts</h2>${S.pushMsg ? `<p class="warn" role="status">${esc(S.pushMsg)}</p>` : ''}${alerts}</section>
+    ${S.goals.some((g) => g.kind === 'water') ? `<section class="card"><h2>Water reminders</h2><div class="chips even" style="grid-auto-columns:auto">${[['every', 'Every so often'], ['times', 'At set times'], ['off', 'Off']].map(([k, n]) => chip('wmode', k, n, w.mode === k)).join('')}</div>
+      ${w.mode === 'every' ? `<div class="step"><button data-a="wgap" data-v="-15" aria-label="15 minutes less">−</button><b>Every ${[h ? h + ' hr' : '', m ? m + ' min' : ''].filter(Boolean).join(' ')}</b><button data-a="wgap" data-v="15" aria-label="15 minutes more">+</button></div><div class="fields"><label class="field">From<input id="w-from" type="time" step="900" value="${esc(w.from)}"></label><label class="field">Until<input id="w-to" type="time" step="900" value="${esc(w.to)}"></label></div>` : ''}
+      ${w.mode === 'times' ? `<div class="chips">${R.waterSlots(w).map((t) => `<button class="chip" data-a="wdrop" data-v="${t}" aria-label="Remove ${R.clock(t)}" style="display:flex;align-items:center;gap:8px">${R.clock(t)}${svg('M3 3 L11 11 M11 3 L3 11', 14, 2.2, 14)}</button>`).join('')}</div><div class="row"><input id="w-new" type="time" step="900" aria-label="New reminder time" value="${esc(S.newTime || '12:00')}"><button class="btn sun" data-a="wadd">Add time</button></div>` : ''}
+      <p class="soft" id="w-note">${esc(waterNote(w))}</p>
+      ${w.mode === 'off' ? '' : `<button class="switch" role="switch" aria-checked="${!!w.skip}" data-a="wskip"><span class="stack grow"><b>Skip when I'm on pace</b><span class="soft">No reminder if you've had enough for that time of day.</span></span><i></i></button>`}</section>` : ''}`;
+  }
+  const drawRem = () => { if ($('rem')) $('rem').innerHTML = remCards(); };
+  // News from the server must not close a time wheel that is open
+  const softRem = () => { const a = document.activeElement; if (!(a && a.tagName === 'INPUT' && $('rem') && $('rem').contains(a))) drawRem(); };
+  function saveWater(change, redraw = true) { S.water = { ...waterNow(), ...change }; meDoc().set({ water: S.water }, { merge: true }).catch(fail); if (redraw) drawRem(); else if ($('w-note')) $('w-note').textContent = waterNote(S.water); }
+  const bytes = (b64) => Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), (c) => c.charCodeAt(0));
+  async function signUpPhone() {
+    const r = await fetch('/.netlify/functions/alerts', { cache: 'no-store' }), d = await r.json();
+    if (!d.ready) throw new Error('say:Reminders are not set up on the server yet.');
+    const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
+    const same = sub && sub.options && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) === String(bytes(d.key));
+    if (sub && !same) { await sub.unsubscribe(); sub = null; }
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(d.key) });
+    const j = sub.toJSON(), old = S.push && S.push.subs && S.push.subs[device];
+    if (old && old.endpoint === j.endpoint) return;
+    await pushDoc().set({ ...schedule(), subs: { [device]: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth } } }, { merge: true });
+  }
+  const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
+  const schedule = () => { const slots = R.slotsFor(S.profile, S.goals), tz = zone(); return { slots, tz, next: R.nextAt(slots, tz, Date.now()) }; };
+  let syncT;
+  // Keeps the server's list of times matching the goals and settings
+  function syncPush() {
+    clearTimeout(syncT);
+    syncT = setTimeout(() => { if (!S.user || !S.profile || !S.goalsIn || !S.push || !Object.keys(S.push.subs || {}).length) return; const n = schedule(); if (String(n.slots) !== String(S.push.slots) || n.tz !== S.push.tz) pushDoc().set(n, { merge: true }).catch(fail); }, 400);
+  }
+  let checkedPhone = false;
+  function checkPhone() { if (checkedPhone || !pushOn()) return; checkedPhone = true; signUpPhone().catch((e) => console.error(e)); }
+
+  // ---------- progress
+  const freshProg = () => ({ range: 'week', day: null, cal: null, water: null, w: null });
+  let pastFrom = '';
+  async function loadPast() {
+    const uid = S.user.uid, id = firebase.firestore.FieldPath.documentId();
+    try {
+      for (let back = 90; back <= 720; back += 90) {
+        const from = C.addDays(S.today, -back), snap = await (pastFrom ? meDoc().collection('days').where(id, '>=', from).where(id, '<', pastFrom) : meDoc().collection('days').where(id, '>=', from)).get();
+        if (!S.user || S.user.uid !== uid) return;
+        snap.forEach((d) => { S.past[d.id] = d.data(); }); pastFrom = from;
+        if (!S.goals.some((g) => C.streak(g, S.today, allDays(), from).more)) break;
+      }
+      const w = await meDoc().collection('weights').where(id, '>=', C.addDays(S.today, -120)).get();
+      if (!S.user || S.user.uid !== uid) return;
+      S.weights = {}; w.forEach((d) => { S.weights[d.id] = d.data().lb; });
+      S.pastIn = true;
+    } catch (e) { denied(e); return; }
+    if (S.screen === 'progress') { const y = where(); render(); scrollTo(0, y); }
+  }
+  const short = (d) => C.parse(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  function miniCairn(done, total) {
+    const n = Math.max(done, total);
+    if (!n) return '<i style="width:6px;height:6px;border-radius:3px;background:#A08470;margin-bottom:2px"></i>';
+    return Array.from({ length: n }, (_, k) => { const i = n - 1 - k; return `<i style="width:${44 - i * 4.6}px;height:10px;margin-top:-1px;border-radius:52% 48% 46% 54%/60% 56% 44% 40%;${i < done ? 'background:' + ROCK[i][1] : 'border:1px dashed #C9A088'}"></i>`; }).join('');
+  }
+  function bars(key, name, unit, list, goal, color, faint) {
+    const p = S.prog, full = list.filter((x) => x.v !== null && !x.partial), avg = full.length ? full.reduce((t, x) => t + x.v * (x.n || 1), 0) / full.reduce((t, x) => t + (x.n || 1), 0) : null;
+    const top = Math.max(goal ? goal * 1.25 : 0, ...list.map((x) => (x.v || 0) * 1.08), 1), sel = p[key] !== null ? list[p[key]] : null;
+    const say = (x) => `${x.name}: ${x.v === null ? 'nothing logged' : fmt(x.v) + ' ' + unit + (x.partial ? ' so far' : x.n ? ' a day' : '')}`;
+    return `<h2>${name}</h2><div class="stack" style="margin-top:-8px"><p><span class="big" style="font-size:32px;line-height:1.1;font-weight:700">${avg === null ? 'No days yet' : fmt(avg)}</span>${avg === null ? '' : ` <b>${unit} a day</b>`}</p><p class="soft" role="status">${esc(sel ? say(sel) : (avg === null ? 'Your average shows up after your first full day.' : 'Average of the days you logged. Today is not counted yet.'))}</p></div>
+      <div class="chart"><div class="cols">${list.map((x, i) => `<button data-a="bar" data-v="${key}:${i}" aria-label="${esc(say(x))}" aria-pressed="${p[key] === i}"><i style="height:${x.v === null ? 0 : Math.max(2, x.v / top * 116)}px;background:${x.partial ? faint : color}"></i><span>${esc(x.label)}</span></button>`).join('')}</div>${goal ? `<div class="goal" style="bottom:${22 + goal / top * 116}px"><span>Goal</span></div>` : ''}</div>`;
+  }
+  function progress() {
+    const p = S.prog || (S.prog = freshProg()), days = allDays(), ids = cairnIds(), week = p.range === 'week';
+    if (!S.pastIn) return '<div class="top"><div class="wrap"><h1>Progress</h1></div></div><p class="loading" style="padding-top:20vh">Gathering your stones</p>';
+    const last = week ? Array.from({ length: 7 }, (_, i) => C.addDays(S.today, i - 6)) : Array.from({ length: 28 }, (_, i) => C.addDays(C.weekOf(S.today)[0], i - 21));
+    const score = (d) => (d > S.today ? null : C.dayScore(S.goals, ids, d, days)), list = last.map(score);
+    const total = list.reduce((t, x) => t + (x ? x.done : 0), 0), fullDays = list.filter((x) => x && x.total && x.done >= x.total).length;
+    const long = (d) => C.parse(d).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' }), told = (i) => `${long(last[i])}: ${list[i].total ? list[i].done + ' of ' + list[i].total + ' stones' : 'no stones'}${last[i] === S.today ? ' so far' : ''}`;
+    const shade = (x) => (!x || !x.done ? ['transparent', '#5A3427'] : [['#FBE3C4', '#3A231C'], ['#F2BC8A', '#3A231C'], ['#A95527', '#fff'], ['#7A3016', '#fff']][Math.min(3, Math.floor(x.done / Math.max(1, x.total) * 3.001))]);
+    const trail = week ? `<div class="trail"><svg aria-hidden="true" viewBox="0 0 390 142" preserveAspectRatio="none"><path d="M0 74 L60 44 L118 72 L196 34 L270 70 L330 50 L390 72 V142 H0 Z" fill="#E9A66E"/><path d="M0 102 C80 92 150 106 220 100 C290 94 340 104 390 98 V142 H0 Z" fill="#54302A"/></svg><div>${last.map((d, i) => `<button data-a="pday" data-v="${i}" aria-label="${esc(told(i))}">${miniCairn(list[i].done, list[i].total)}<span${p.day === i ? ' style="font-weight:700;text-decoration:underline"' : ''}>${d === S.today ? 'Today' : C.parse(d).toLocaleDateString('en-US', { weekday: 'short' })}</span></button>`).join('')}</div></div>`
+      : `<div class="cal4">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((d) => `<b aria-hidden="true">${d}</b>`).join('')}${last.map((d, i) => (list[i] ? `<button data-a="pday" data-v="${i}" aria-label="${esc(told(i))}" style="background:${shade(list[i])[0]};color:${shade(list[i])[1]};${list[i].done ? '' : 'border:1px dashed #B98A62'}">${list[i].done}</button>` : '<span></span>')).join('')}</div>`;
+    const food = (d) => { const l = C.entries(days[d]); return l.length ? C.totals(l) : null; }, water = S.goals.find((g) => g.kind === 'water');
+    const daily = (f) => last.map((d) => ({ name: long(d), label: d === S.today ? 'Today' : C.parse(d).toLocaleDateString('en-US', { weekday: 'narrow' }), v: f(d), partial: d === S.today }));
+    const weekly = (f) => [0, 1, 2, 3].map((w) => { const v = last.slice(w * 7, w * 7 + 7).filter((d) => d < S.today).map(f).filter((x) => x !== null); return { name: 'Week of ' + short(last[w * 7]), label: short(last[w * 7]), v: v.length ? v.reduce((a, b) => a + b, 0) / v.length : null, n: v.length || 1 }; });
+    const series = week ? daily : weekly, fd = last.filter((d) => d < S.today).map(food).filter(Boolean), mean = (k) => g1(fd.reduce((t, x) => t + x[k], 0) / fd.length);
+    const streaks = S.goals.map((g) => ({ g, s: C.streak(g, S.today, days, pastFrom) })).filter((x) => x.s.n > 0).sort((a, b) => b.s.n * (b.s.unit === 'week' ? 7 : 1) - a.s.n * (a.s.unit === 'week' ? 7 : 1)).slice(0, 6);
+    return `<div class="top" style="padding-bottom:${week ? 0 : 16}px"><div class="wrap"><div class="row"><h1>Progress</h1><div class="chips">${chip('range', 'week', 'Week', week)}${chip('range', 'month', '4 weeks', !week)}</div></div><div class="stack"><p class="big" style="font-size:22px;line-height:1.2">${total} ${total === 1 ? 'stone' : 'stones'} set</p><p style="font-size:15px;color:#5A3427" role="status">${esc(p.day !== null && list[p.day] ? told(p.day) : fullDays ? `${fullDays} full ${fullDays === 1 ? 'cairn' : 'cairns'} in the last ${week ? '7 days' : '4 weeks'}` : 'Tap a day to see it')}</p></div>${trail}</div></div>
+    <main class="wrap">${err()}
+    <section class="card"><h2>Current streaks</h2>${streaks.length ? `<div class="fields" style="gap:16px 12px">${streaks.map(({ g, s }) => `<div class="stack"><p><span class="big" style="font-size:30px;line-height:1.05;font-weight:700">${s.n}${s.more ? '+' : ''}</span> <b>${s.unit}${s.n === 1 ? '' : 's'}</b></p><span class="soft">${esc(g.name)}</span></div>`).join('')}</div><p class="soft">Planned rest days never break a streak.</p>` : '<p class="soft">Finish a goal today and your first streak starts here.</p>'}</section>
+    <section class="card">${bars('cal', 'Calories', 'calories', series((d) => { const t = food(d); return t ? t.cal : null; }), S.profile.calories, '#B9623C', '#E3B89C')}${fd.length ? `<div class="facts" style="border-top:1px solid var(--line);padding-top:12px"><span><b>${mean('p')} g</b> protein</span><span><b>${mean('c')} g</b> carbs</span><span><b>${mean('f')} g</b> fat</span></div>` : ''}</section>
+    ${water ? `<section class="card">${bars('water', 'Water', 'oz', series((d) => +((days[d] || {}).water) || null), water.count, '#2F6F80', '#A9C4CB')}</section>` : ''}
+    ${weightCard()}</main>`;
+  }
+  function weightCard() {
+    if (!S.profile.weight) return '<section class="card"><div class="row"><h2>Weight</h2><button class="link" data-a="weightOn" data-v="1">Turn on</button></div><p class="soft">Off. Turn it on if you want to track it. Only you can see it.</p></section>';
+    const d = Object.keys(S.weights).sort().slice(-12), v = d.map((x) => S.weights[x]), i = S.prog.w !== null && d[S.prog.w] ? S.prog.w : d.length - 1;
+    const lo = Math.min(...v), hi = Math.max(...v), pad = Math.max(1, (hi - lo) * 0.15), t0 = d.length && C.parse(d[0]), span = d.length > 1 ? C.parse(d[d.length - 1]) - t0 : 1, x = (k) => (d.length > 1 ? 10 + (C.parse(d[k]) - t0) / span * 302 : 161), y = (n) => 10 + (hi + pad - n) / (hi - lo + pad * 2) * 88, diff = v.length > 1 ? C.round1(v[v.length - 1] - v[0]) : 0;
+    return `<section class="card"><div class="row"><h2>Weight</h2><button class="link" data-a="weightOn" data-v="">Hide</button></div>${d.length ? `<div class="stack" style="margin-top:-8px"><p><span class="big" style="font-size:32px;line-height:1.1;font-weight:700">${g1(v[i])}</span> <b>lb</b></p><p class="soft" role="status">${S.prog.w !== null || d.length < 2 ? short(d[i]) : `${diff ? (diff < 0 ? 'Down ' : 'Up ') + g1(Math.abs(diff)) + ' lb' : 'No change'} since ${short(d[0])}`}</p></div>${d.length > 1 ? `<div class="line"><svg viewBox="0 0 322 108" aria-hidden="true"><path d="M0 10H322M0 54H322M0 98H322" stroke="#EBDCCB"/><path d="${v.map((n, k) => (k ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(n).toFixed(1)).join(' ')}" fill="none" stroke="#B9623C" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${x(i)}" cy="${y(v[i])}" r="6" fill="#B9623C" stroke="#FFFAF3" stroke-width="2"/></svg><div>${d.map((k, j) => `<button data-a="wpoint" data-v="${j}" aria-label="${short(k)}, ${g1(v[j])} pounds"></button>`).join('')}</div><p class="row soft" style="font-size:13px"><span>${short(d[0])}</span><span>${short(d[d.length - 1])}</span></p></div>` : ''}` : '<p class="soft">Nothing logged yet.</p>'}<button class="btn wide" data-a="sheet" data-v="weight">Log my weight</button></section>`;
   }
 
   // ---------- sheets
@@ -229,15 +348,16 @@
       const e = C.entries(dayDoc()).find((x) => x.id === id); if (!e) return '';
       return head('Change this food') + `<label class="field">Name<input id="n-name" maxlength="60" value="${esc(e.name)}"></label><div class="fields">${numField('n-cal', 'Calories', e.cal)}${numField('n-p', 'Protein (g)', e.p)}${numField('n-c', 'Carbs (g)', e.c)}${numField('n-f', 'Fat (g)', e.f)}</div><div class="chips even">${C.MEALS.map((m) => chip('entryMeal', m, m, (S.entryMeal || e.meal) === m)).join('')}</div><button class="btn dark wide" data-a="saveEntry">Save</button><button class="link" data-a="removeEntry">Remove it</button>`;
     }
+    if (k === 'weight') return head('Log my weight') + `<form data-f="weight" style="display:flex;flex-direction:column;gap:14px"><label class="field">Pounds, today<input id="lb" inputmode="decimal" autocomplete="off" value="${esc(S.weights[S.today] || '')}"></label><button class="btn dark wide">Save</button>${S.weights[S.today] ? '<button type="button" class="link" data-a="dropWeight">Remove today\'s weight</button>' : ''}</form>`;
     if (k === 'meal') return head('Save as a meal') + `<label class="field">Name this meal<input id="m-name" maxlength="60" placeholder="Taco night"></label><button class="btn dark wide" data-a="saveMeal">Save to My foods</button>`;
     if (k === 'swap') { const g = S.goals.find((x) => x.id === id); return g ? head('Your seven stones are full') + `<p>Which one should make room for ${esc(g.name)}?</p><div class="list" style="padding:0">${S.goals.filter((x) => cairnIds().includes(x.id)).sort(byCairn).map((x) => `<button class="item" data-a="swap" data-v="${esc(x.id)}"><b class="grow" style="font-weight:600">${esc(x.name)}</b><span class="go">Swap</span></button>`).join('')}</div>` : ''; }
     if (k === 'delGoal') return head('Delete this goal?') + `<p>${esc(S.form && S.form.name)} will be gone from your goals. This can't be undone.</p><button class="btn dark wide" data-a="deleteGoal">Delete it</button><button class="btn wide" data-a="sheet" data-v="">Keep it</button>`;
     if (k === 'delFood') return head('Remove from My foods?') + '<p>Anything you already logged stays in your days.</p><button class="btn dark wide" data-a="deleteFood">Remove it</button>';
     return '';
   }
-  const TABS = [['today', 'Today', '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="16" width="18" height="6" rx="3"/><rect x="5.5" y="9.5" width="13" height="5.5" rx="2.7"/><rect x="8" y="3.5" width="8" height="5" rx="2.5"/></svg>'], ['goals', 'Goals', svg('M6 21 V4 H18 L15 8.5 L18 13 H6')], ['food', '', ''], ['day', 'Food', svg('M7 3 V10 M4.5 3 V8 A2.5 2.5 0 0 0 9.5 8 V3 M7 10 V21 M17 21 V3 C14.5 4 13.5 7 13.5 10 V13 H17')], ['settings', 'Settings', svg('M3 7 H12 M18 7 H21 M3 17 H6 M12 17 H21 M12 7 A3 3 0 1 0 18 7 A3 3 0 1 0 12 7 M6 17 A3 3 0 1 0 12 17 A3 3 0 1 0 6 17')]];
+  const TABS = [['today', 'Today', '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="16" width="18" height="6" rx="3"/><rect x="5.5" y="9.5" width="13" height="5.5" rx="2.7"/><rect x="8" y="3.5" width="8" height="5" rx="2.5"/></svg>'], ['goals', 'Goals', svg('M6 21 V4 H18 L15 8.5 L18 13 H6')], ['food', '', ''], ['progress', 'Progress', svg('M5 20 V13 M12 20 V8 M19 20 V4', 24, 2.6)], ['settings', 'Settings', svg('M3 7 H12 M18 7 H21 M3 17 H6 M12 17 H21 M12 7 A3 3 0 1 0 18 7 A3 3 0 1 0 12 7 M6 17 A3 3 0 1 0 12 17 A3 3 0 1 0 6 17')]];
   const drawNav = () => { const on = S.user && S.profile && !S.locked; $('nav').hidden = !on; $('nav').innerHTML = on ? nav() : ''; };
-  const nav = () => `<div class="wrap">${TABS.map(([k, n, i]) => (k === 'food' ? `<button class="plus" data-a="go" data-v="food" aria-label="Add food">${svg('M12 4 V20 M4 12 H20', 26, 2.8)}</button>` : `<button data-a="go" data-v="${k}"${S.screen === k || (k === 'goals' && S.screen === 'form') ? ' aria-current="page"' : ''}>${i}${n}</button>`)).join('')}</div>`;
+  const nav = () => `<div class="wrap">${TABS.map(([k, n, i]) => (k === 'food' ? `<button class="plus" data-a="go" data-v="food" aria-label="Add food">${svg('M12 4 V20 M4 12 H20', 26, 2.8)}</button>` : `<button data-a="go" data-v="${k}"${S.screen === k || (k === 'today' && S.screen === 'day') || (k === 'goals' && S.screen === 'form') ? ' aria-current="page"' : ''}>${i}${n}</button>`)).join('')}</div>`;
 
   function render() {
     let page;
@@ -245,7 +365,7 @@
     else if (S.user === undefined || (S.user && S.profile === undefined)) page = '<p class="loading">Loading Stone by Stone</p>';
     else if (!S.user) page = signIn();
     else if (S.profile === null) page = setup();
-    else page = ({ today, food, day: dayFoods, goals, form: goalForm, settings })[S.screen]();
+    else page = ({ today, food, day: dayFoods, goals, form: goalForm, settings, progress })[S.screen]();
     $('app').innerHTML = page; drawNav();
     drawSheet();
     if (S.screen === 'food' && S.food && S.food.method === 'scan' && !S.food.item && !S.busy && $('cam')) Scanner.start($('cam'), lookup, (m) => { S.err = m; S.food.method = S.food.method === 'scan' ? 'scan' : S.food.method; showErr(); });
@@ -256,41 +376,48 @@
   // New data arriving must not wipe something being typed
   function refresh() {
     if (S.user && S.profile && !S.locked) {
-      if (S.screen === 'form' || S.screen === 'settings') return;
+      if (S.screen === 'settings') { softRem(); return; }
+      if (S.screen === 'form') return;
       if (S.screen === 'food') { if ($('found')) { $('found').innerHTML = foundList(S.food.q); $('left').textContent = leftText(); } return; }
       if (S.sheet && $('sheet').contains(document.activeElement) && document.activeElement.tagName === 'INPUT') return render0();
     }
     render();
   }
-  function render0() { const page = ({ today, day: dayFoods, goals })[S.screen]; if (page) { $('app').innerHTML = page(); drawNav(); } }
+  function render0() { const page = ({ today, day: dayFoods, goals, progress })[S.screen]; if (page) { $('app').innerHTML = page(); drawNav(); } }
 
   let toastT;
   function toast(text, undo) { clearTimeout(toastT); S.undo = undo; $('toast').hidden = false; $('toast').innerHTML = `<span>${esc(text)}</span>${undo ? '<button class="link" data-a="undo">Undo</button>' : ''}`; toastT = setTimeout(() => { $('toast').hidden = true; }, 6000); }
   const fail = (e) => { console.error(e); S.err = e && e.code === 'permission-denied' ? 'The database would not allow that. The rules may not be set up yet.' : 'That did not save. Check your connection and try again.'; if (S.sheet) drawSheet(); else showErr(); };
 
   // ---------- data
-  const write = (date, data) => meDoc().collection('days').doc(date).set(data, { merge: true }).catch(fail);
+  const write = (date, data) => { const p = meDoc().collection('days').doc(date).set(data, { merge: true }).catch(fail); setTimeout(() => keepEarned(date), 80); return p; };
+  function keepEarned(date) {
+    const d = S.days[date]; if (!S.user || !S.profile || !S.goalsIn || !d) return;
+    const e = C.earned(S.goals, cairnIds(), date, S.days), same = d.got && Object.keys(d.got).sort().join() === Object.keys(e.got).sort().join() && d.stones === e.stones && d.of === e.of;
+    if (!same) meDoc().collection('days').doc(date).update(e).catch((x) => console.error(x));
+  }
   function watchWeek() {
     const w = C.weekOf(S.date); if (weekKey === S.user.uid + w[0]) return;
     if (weekUnsub) weekUnsub(); weekKey = S.user.uid + w[0];
     const id = firebase.firestore.FieldPath.documentId();
-    weekUnsub = meDoc().collection('days').where(id, '>=', w[0]).where(id, '<=', w[6]).onSnapshot((snap) => { const next = {}; snap.forEach((d) => { next[d.id] = d.data(); }); S.days = next; refresh(); }, denied);
+    weekUnsub = meDoc().collection('days').where(id, '>=', w[0]).where(id, '<=', w[6]).onSnapshot((snap) => { const next = {}; snap.forEach((d) => { next[d.id] = d.data(); }); S.days = next; if (S.pastIn) Object.assign(S.past, next); keepEarned(S.today); refresh(); }, denied);
   }
   const denied = (e) => { console.error(e); S.locked = e.code === 'permission-denied' ? 'You are signed in, but the database is still locked. Publish the Firestore rules, then try again.' : 'Could not load your data. Check your connection and try again.'; render(); };
   function watch() {
     watchWeek();
     unsub = [
       meDoc().onSnapshot({ includeMetadataChanges: true }, (d) => {
-        if (d.exists) { const first = !S.profile; S.profile = d.data(); if (first) render(); else refresh(); }
+        if (d.exists) { const first = !S.profile; S.profile = d.data(); syncPush(); if (first) render(); else refresh(); }
         else if (!d.metadata.fromCache && S.profile !== null) { S.profile = null; render(); }
       }, denied),
-      meDoc().collection('goals').onSnapshot((s) => { S.goals = s.docs.map((d) => ({ ...d.data(), id: d.id })); if (S.profile) refresh(); }, denied),
+      meDoc().collection('goals').onSnapshot((s) => { S.goals = s.docs.map((d) => ({ ...d.data(), id: d.id })); S.goalsIn = true; keepEarned(S.today); syncPush(); if (S.profile) refresh(); }, denied),
+      pushDoc().onSnapshot((d) => { S.push = d.exists ? d.data() : null; syncPush(); checkPhone(); if (S.screen === 'settings') softRem(); }, (e) => { console.error(e); }),
       meDoc().collection('foods').orderBy('last', 'desc').limit(400).onSnapshot((s) => { S.foods = s.docs.map((d) => ({ ...d.data(), id: d.id })); if (S.profile) refresh(); }, denied)
     ];
   }
   auth.onAuthStateChanged((u) => {
     unsub.forEach((f) => f()); unsub = []; if (weekUnsub) weekUnsub(); weekUnsub = null; weekKey = '';
-    Object.assign(S, { user: u, profile: u ? undefined : null, goals: [], days: {}, foods: [], screen: 'today', sheet: null, err: '', busy: false, food: null, form: null, setup: S.setup && u ? S.setup : null, locked: '', shown: 0, shownDate: '' });
+    Object.assign(S, { user: u, profile: u ? undefined : null, goals: [], days: {}, foods: [], screen: 'today', sheet: null, err: '', busy: false, food: null, form: null, setup: S.setup && u ? S.setup : null, locked: '', shown: 0, shownDate: '', past: {}, pastIn: false, goalsIn: false, weights: {}, prog: null, push: null, water: null, pushMsg: '', pushBusy: false }); pastFrom = ''; checkedPhone = false;
     if (u) watch();
     render();
   });
@@ -358,13 +485,16 @@
     if (x.items) { addSaved(x, f.meal); return; }
     f.item = { ...x, foodId: x.id, src: x.src || 'saved', parts: null }; f.qty = 1; f.grams = x.lastGrams || ''; f.edit = false; render(); scrollTo(0, 0);
   }
-  function go(name) { S.screen = name; S.err = ''; S.sheet = null; if (name === 'food') S.food = freshFood(); render(); scrollTo(0, 0); }
+  function go(name) { S.screen = name; S.err = ''; S.sheet = null; if (name === 'food') S.food = freshFood(); if (name === 'settings') { S.water = null; S.pushMsg = ''; } if (name === 'progress') { S.prog = freshProg(); if (!S.pastIn) loadPast(); } render(); scrollTo(0, 0); }
   function moveDay(n) { const d = C.addDays(S.date, n); if (d > S.today) return; S.date = d; watchWeek(); render(); }
   function checkDay() { const now = C.dateStr(new Date()); if (now === S.today) return; const was = S.today; S.today = now; if (S.date === was) { S.date = now; if (S.user) watchWeek(); } if (S.user && S.profile) refresh(); }
   const setCairn = (ids) => meDoc().set({ cairn: ids }, { merge: true }).catch(fail);
   const setGoalDay = (g, v) => write(S.date, { goals: { [g.id]: v } });
-  const keepForm = () => { if (S.form && $('g-name')) S.form.name = $('g-name').value; if (S.form && $('g-by')) S.form.by = $('g-by').value; };
+  const keepForm = () => { if (S.form && $('g-name')) S.form.name = $('g-name').value; if (S.form && $('g-by')) S.form.by = $('g-by').value; if (S.form && $('g-at')) S.form.remind = R.valid($('g-at').value) ? R.round15($('g-at').value) : ''; };
   const keepSetup = () => { S.setup.name = val('s-name'); S.setup.cal = val('s-cal'); };
+  async function dropPhone() {
+    try { await pushDoc().set({ subs: { [device]: FV.delete() } }, { merge: true }); const reg = await navigator.serviceWorker.ready, sub = await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (e) { console.error(e); }
+  }
   const LOW = 'For a goal under 1,200 calories, please talk with your doctor first. You can also leave it empty.';
   function calGoal(id) { const n = numIn(id, 9999); if (n === null) return null; if (Number.isNaN(n)) throw new Error('Enter calories as a number, such as 2100.'); if (n < 1200) throw new Error(LOW); return Math.round(n); }
 
@@ -372,7 +502,7 @@
     reload: () => location.reload(),
     authMode: (v) => { S.auth = v; S.err = ''; S.note = ''; render(); },
     google: async () => { S.err = ''; S.note = ''; const p = new firebase.auth.GoogleAuthProvider(); try { await auth.signInWithPopup(p); } catch (e) { if (!['auth/popup-closed-by-user', 'auth/cancelled-popup-request'].includes(e.code)) { S.err = authMsg(e); render(); } } },
-    signOut: () => auth.signOut(),
+    signOut: async () => { if (S.push && S.push.subs && S.push.subs[device]) await Promise.race([dropPhone(), new Promise((r) => setTimeout(r, 2000))]); auth.signOut(); },
     pick: (v) => { keepSetup(); const p = S.setup.picks; if (p.includes(v)) S.setup.picks = p.filter((x) => x !== v); else if (p.length < 7) p.push(v); else S.err = 'Seven is the most. Take one off first.'; const y = where(); render(); S.err = ''; scrollTo(0, y); },
     setupMeals: (v) => { keepSetup(); S.setup.meals = +v; const y = where(); render(); scrollTo(0, y); },
     finishSetup: async () => {
@@ -426,11 +556,12 @@
     gtype: (v) => { keepForm(); const f = S.form; f.type = v; if (v === 'week') f.count = 3; if (v === 'amount') { f.unit = UNITS[f.unit] ? f.unit : 'minutes'; f.count = UNITS[f.unit][1]; } const y = where(); render(); scrollTo(0, y); },
     gunit: (v) => { keepForm(); S.form.unit = v; S.form.count = UNITS[v][1]; const y = where(); render(); scrollTo(0, y); },
     gcount: (v) => { keepForm(); const f = S.form, step = f.type === 'week' || f.kind === 'meals' ? 1 : (UNITS[f.unit] || [1])[0], max = f.type === 'week' ? 7 : f.kind === 'meals' ? 3 : 100000; f.count = Math.min(max, Math.max(step, f.count + v * step)); const y = where(); render(); scrollTo(0, y); },
+    gremind: (v) => { keepForm(); S.form.remind = v; const y = where(); render(); scrollTo(0, y); },
     gday: (v) => { keepForm(); const d = S.form.days.map((x, i) => (i === +v ? !x : x)); if (d.some(Boolean)) S.form.days = d; const y = where(); render(); scrollTo(0, y); },
     saveGoal: async () => {
       keepForm(); const f = S.form; f.name = f.name.trim(); if (!f.name) { S.err = 'Give your goal a name.'; render(); return scrollTo(0, 0); }
       const { id, ...g } = f, ref = id ? meDoc().collection('goals').doc(id) : meDoc().collection('goals').doc(), ids = cairnIds();
-      if (g.type !== 'finish') delete g.by;
+      if (g.type !== 'finish') delete g.by; else g.remind = '';
       const room = !id && g.type !== 'finish' && ids.length < C.MAX_STONES;
       ref.set(g).catch(fail);
       if (room) setCairn([...ids, ref.id]); else if (id && g.type === 'finish' && ids.includes(id)) setCairn(ids.filter((x) => x !== id));
@@ -440,10 +571,36 @@
     stone: (id) => { const ids = cairnIds(); if (ids.length < C.MAX_STONES) return void setCairn([...ids, id]); S.sheet = 'swap:' + id; drawSheet(); },
     unstone: (id) => { const ids = cairnIds(); setCairn(ids.filter((x) => x !== id)); toast('Moved to Also tracking', () => setCairn(ids)); },
     swap: (out) => { const id = S.sheet.split(':')[1]; setCairn(cairnIds().map((x) => (x === out ? id : x))); S.sheet = null; drawSheet(); },
+    // reminders
+    pushOn: async () => {
+      S.pushMsg = '';
+      const p = Notification.requestPermission(); S.pushBusy = true; drawRem(); // asking must come straight from the tap
+      try { if ((await p) !== 'granted') { S.pushMsg = 'Alerts were not allowed, so nothing changed.'; return; } await signUpPhone(); checkedPhone = true; S.pushMsg = R.slotsFor(S.profile, S.goals).length ? '' : 'Now choose when to be reminded: below for water, or on each goal.'; }
+      catch (e) { console.error(e); S.pushMsg = String(e.message).startsWith('say:') ? e.message.slice(4) : e.code === 'permission-denied' ? 'The database would not allow that. Publish the newest Firestore rules first.' : 'Alerts did not turn on. Check your connection and try again.'; }
+      finally { S.pushBusy = false; drawRem(); }
+    },
+    pushOff: async () => { S.pushMsg = ''; await dropPhone(); drawRem(); },
+    testPush: async () => {
+      S.pushMsg = 'Sending a test'; drawRem();
+      try { const t = await auth.currentUser.getIdToken(), r = await fetch('/.netlify/functions/alerts', { method: 'POST', headers: { Authorization: 'Bearer ' + t } }), d = await r.json(); S.pushMsg = r.ok ? 'Sent. It should show up in a few seconds.' : d.error; } catch (e) { S.pushMsg = 'Could not send the test. Try again in a moment.'; }
+      drawRem();
+    },
+    wmode: (v) => saveWater({ mode: v }), wskip: () => saveWater({ skip: !waterNow().skip }),
+    wgap: (v) => saveWater({ gap: Math.min(240, Math.max(30, waterNow().gap + +v)) }),
+    wadd: () => { const t = $('w-new').value; if (R.valid(t)) saveWater({ times: [...new Set([...waterNow().times, R.round15(t)])].sort() }); },
+    wdrop: (v) => saveWater({ times: waterNow().times.filter((t) => t !== v) }),
+    // progress
+    range: (v) => { S.prog = { ...freshProg(), range: v }; render(); },
+    pday: (v) => { S.prog.day = S.prog.day === +v ? null : +v; render(); },
+    bar: (v) => { const [k, i] = v.split(':'); S.prog[k] = S.prog[k] === +i ? null : +i; const y = where(); render(); scrollTo(0, y); },
+    wpoint: (v) => { S.prog.w = S.prog.w === +v ? null : +v; const y = where(); render(); scrollTo(0, y); },
+    weightOn: (v) => { meDoc().set({ weight: !!v }, { merge: true }).catch(fail); },
+    dropWeight: () => { delete S.weights[S.today]; meDoc().collection('weights').doc(S.today).delete().catch(fail); S.sheet = null; render(); },
     fillMacros: () => { const n = numIn('p-cal', 9999); if (!n) { S.err = 'Add your calories first.'; showErr(); return scrollTo(0, 0); } const m = C.macrosFor(n); $('p-p').value = m.p; $('p-c').value = m.c; $('p-f').value = m.f; },
     saveSettings: () => { let cal; const m = { p: numIn('p-p', 2000), c: numIn('p-c', 2000), f: numIn('p-f', 2000) }, some = Object.values(m).some((x) => x !== null); try { cal = calGoal('p-cal'); if (!val('p-name')) throw new Error('Add a name first.'); if (Object.values(m).some(Number.isNaN)) throw new Error('Use numbers only for protein, carbs and fat.'); } catch (e) { S.err = e.message; showErr(); return scrollTo(0, 0); } S.err = ''; showErr(); meDoc().set({ name: val('p-name'), calories: cal, macros: some ? { p: m.p || 0, c: m.c || 0, f: m.f || 0 } : null }, { merge: true }).catch(fail); toast('Settings saved'); }
   };
   const F = {
+    weight: () => { const n = numIn('lb', 1500); if (!n) { S.err = 'Enter your weight as a number.'; return drawSheet(); } S.err = ''; S.sheet = null; S.prog.w = null; S.weights[S.today] = C.round1(n); meDoc().collection('weights').doc(S.today).set({ lb: C.round1(n) }).catch(fail); const y = where(); render(); scrollTo(0, y); },
     auth: async () => {
       const email = val('a-email'), pass = $('a-pass') ? $('a-pass').value : '', name = val('a-name'); S.err = ''; S.note = '';
       try {
@@ -457,12 +614,14 @@
   };
   document.addEventListener('click', (e) => { if (e.target.id === 'sheet') return A.sheet(''); const b = e.target.closest('[data-a]'); if (b && !b.disabled) A[b.dataset.a](b.dataset.v); });
   document.addEventListener('submit', (e) => { const f = e.target.dataset.f; if (f) { e.preventDefault(); F[f](); } });
-  document.addEventListener('input', (e) => { if (e.target.id === 'q') { S.food.q = e.target.value; $('found').innerHTML = foundList(S.food.q); }
+  document.addEventListener('input', (e) => { if (e.target.id === 'w-new') S.newTime = e.target.value; if (e.target.id === 'q') { S.food.q = e.target.value; $('found').innerHTML = foundList(S.food.q); }
     // Update in place: redrawing here would swallow the next tap
     if (e.target.id === 'grams') { const n = numIn('grams', 5000); S.food.grams = Number.isNaN(n) || !n ? '' : n; $('facts').innerHTML = factsHtml(S.food); } });
   document.addEventListener('change', (e) => {
     const c = e.target.dataset.c, file = e.target.files && e.target.files[0];
     if (c && file) return void estimate(c, { file });
+    // The time wheel is still open here, so only the note below it may change
+    if ((e.target.id === 'w-from' || e.target.id === 'w-to') && R.valid(e.target.value)) saveWater({ [e.target.id.slice(2)]: R.round15(e.target.value) }, false);
   });
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.sheet) A.sheet(''); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) Scanner.stop(); else { checkDay(); if (S.screen === 'food' && S.food && S.food.method === 'scan' && !S.food.item && $('cam')) render(); } });

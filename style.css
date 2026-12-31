@@ -38,6 +38,7 @@ main.wrap{padding:16px 16px 28px;display:flex;flex-direction:column;gap:12px}
 .top .wrap{display:flex;flex-direction:column;gap:14px}
 .top .chip:not([aria-pressed=true]){background:#FBDDB9}
 label.field{display:flex;flex-direction:column;gap:6px;font-size:15px;font-weight:600}
+input[type=time],input[type=date]{-webkit-appearance:none;appearance:none}
 input:not([type=file]),textarea{width:100%;min-height:48px;border:1.5px solid var(--edge);border-radius:14px;padding:0 14px;background:#fff;font-size:17px;font-weight:500}
 textarea{padding:12px 14px;min-height:96px;resize:vertical;line-height:1.4}
 .fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -73,6 +74,30 @@ textarea{padding:12px 14px;min-height:96px;resize:vertical;line-height:1.4}
 .pebble{flex:none;position:relative;width:40px;height:30px;display:flex;align-items:center;justify-content:center}
 .pebble svg+svg{position:absolute;left:11px;top:6px}
 .add{width:44px;height:44px;flex:none;border:0;border-radius:52% 48% 46% 54%/58% 54% 46% 42%;background:var(--sky);display:flex;align-items:center;justify-content:center}
+.switch{display:flex;align-items:center;gap:16px;width:100%;min-height:52px;padding:0;border:0;background:none;text-align:left;font-size:16px}
+.switch b{font-weight:600}
+.switch>i{flex:none;width:54px;height:32px;padding:4px;border-radius:16px;background:var(--edge);display:flex}
+.switch>i::before{content:'';width:24px;height:24px;border-radius:12px;background:#fff}
+.switch[aria-checked=true]>i{background:var(--rust);justify-content:flex-end}
+.trail{position:relative;height:142px;margin:0 -16px;overflow:hidden}
+.trail svg{position:absolute;inset:0;width:100%;height:100%}
+.trail>div{position:absolute;inset:0;padding:0 8px;display:flex}
+.trail button{flex:1;min-width:0;padding:0 0 8px;border:0;background:none;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;font-size:14px}
+.trail button span{margin-top:8px;line-height:18px}
+.cal4{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px;text-align:center;font-size:13px}
+.cal4 b{font-weight:600;color:#5A3427}
+.cal4 button{height:44px;padding:0;border:0;border-radius:52% 48% 46% 54%/58% 54% 46% 42%;font-size:16px;font-weight:700}
+.chart{position:relative;height:142px}
+.chart .cols{position:absolute;inset:0;right:40px;display:flex;border-bottom:0}
+.chart .cols::after{content:'';position:absolute;left:0;right:-40px;bottom:22px;height:1px;background:#C9AE96}
+.chart button{flex:1;min-width:0;height:142px;padding:0;border:0;background:none;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;font-size:13px}
+.chart button i{width:22px;border-radius:4px 4px 0 0}
+.chart button span{height:22px;padding-top:4px;line-height:18px;white-space:nowrap}
+.chart button[aria-pressed=true] span{font-weight:700;text-decoration:underline}
+.chart .goal{position:absolute;left:0;right:40px;border-top:1.5px dashed var(--ink);pointer-events:none}
+.chart .goal span{position:absolute;right:-38px;top:-10px;font-size:13px;font-weight:600}
+.line{position:relative}.line svg{display:block;width:100%}
+.line>div{position:absolute;inset:0 0 20px;display:flex}.line button{flex:1;padding:0;border:0;background:none}
 .tabs{display:grid;grid-template-columns:repeat(3,1fr);border-bottom:1px solid var(--line)}
 .tabs button{min-height:44px;border:0;border-bottom:3px solid transparent;background:none;font-size:16px;font-weight:700;color:var(--soft)}
 .tabs button[aria-pressed=true]{color:var(--rust);border-color:var(--rust)}

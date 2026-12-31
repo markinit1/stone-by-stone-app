@@ -37,6 +37,29 @@
     return { done, total: list.filter((s) => s.done || s.due).length };
   }
 
+  // What was earned is saved with the day, so changing a goal later doesn't rewrite the past
+  const isDone = (g, date, days) => { const d = days[date]; return d && d.got ? !!d.got[g.id] : goalState(g, date, days).done; };
+  const dayScore = (goals, ids, date, days) => { const d = days[date]; return d && d.got ? { done: +d.stones || 0, total: +d.of || 0 } : cairn(goals, ids, date, days); };
+  function earned(goals, ids, date, days) {
+    const got = {}; goals.forEach((g) => { if (goalState(g, date, days).done) got[g.id] = true; });
+    const s = cairn(goals, ids, date, days); return { got, stones: s.done, of: s.total };
+  }
+  // Days (or weeks) in a row. "more" means the streak runs past the oldest day loaded.
+  function streak(g, today, days, oldest) {
+    if (g.type === 'finish') return { n: 0 };
+    let n = 0;
+    if (g.type === 'week') {
+      const met = (first) => Array.from({ length: 7 }, (_, i) => addDays(first, i)).filter((d) => +(((days[d] || {}).goals || {})[g.id] || 0) > 0).length >= g.count;
+      let w = weekOf(today)[0]; if (met(w)) n++;
+      for (w = addDays(w, -7); w >= oldest; w = addDays(w, -7)) { if (!met(w)) return { n, unit: 'week' }; n++; }
+      return { n, unit: 'week', more: n > 0 && (!g.created || oldest > g.created) };
+    }
+    if (isDone(g, today, days)) n++;
+    let d = addDays(today, -1);
+    for (; d >= oldest; d = addDays(d, -1)) { if (isDone(g, d, days)) n++; else if (g.created && d < g.created) return { n, unit: 'day' }; else if (goalState(g, d, days).due) return { n, unit: 'day' }; }
+    return { n, unit: 'day', more: n > 0 && (!g.created || oldest > g.created) };
+  }
+
   // True when protein, carbs and fat are far from the calories given
   const oddNumbers = (f) => { if (f.cal === null || f.cal === undefined || f.p === null || f.c === null || f.f === null) return false; const est = f.p * 4 + f.c * 4 + f.f * 9; return Math.abs(est - f.cal) > Math.max(20, f.cal * 0.15); };
   const round1 = (v) => Math.round((+v || 0) * 10) / 10;
@@ -51,5 +74,5 @@
   }
   const findFoods = (foods, q) => { const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean); return foods.filter((f) => { const n = ((f.name || '') + ' ' + (f.brand || '')).toLowerCase(); return words.every((w) => n.includes(w)); }).sort((a, b) => (b.uses || 0) - (a.uses || 0) || (b.last || 0) - (a.last || 0)); };
 
-  root.Core = { dateStr, parse, addDays, dow, weekOf, MEALS, mealAt, MAX_STONES, entries, mealsLogged, totals, goalState, cairn, oddNumbers, round1, scale, macrosFor, usual, findFoods };
+  root.Core = { dateStr, parse, addDays, dow, weekOf, MEALS, mealAt, MAX_STONES, entries, mealsLogged, totals, goalState, cairn, isDone, dayScore, earned, streak, oddNumbers, round1, scale, macrosFor, usual, findFoods };
 })(typeof window === 'undefined' ? globalThis : window);
