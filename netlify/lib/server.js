@@ -21,6 +21,7 @@ async function token(a) {
   const d = await r.json(); tok = d.access_token; tokUntil = Date.now() + (d.expires_in - 120) * 1000; return tok;
 }
 const plain = (v) => ('mapValue' in v ? fields(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values || []).map(plain) : 'integerValue' in v ? Number(v.integerValue) : 'nullValue' in v ? null : Object.values(v)[0]);
+const wrap = (v) => (v === null ? { nullValue: null } : typeof v === 'number' ? { integerValue: String(Math.round(v)) } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, wrap(x)])) } } : { stringValue: String(v) });
 const fields = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, plain(v)]));
 const tidy = (d) => ({ id: d.name.split('/').pop(), updateTime: d.updateTime, data: fields(d.fields) });
 function database(a) {
@@ -32,6 +33,8 @@ function database(a) {
     due: async (now, limit) => (await call(':runQuery', 'POST', { structuredQuery: { from: [{ collectionId: 'push' }], where: { fieldFilter: { field: { fieldPath: 'next' }, op: 'LESS_THAN_OR_EQUAL', value: { integerValue: String(now) } } }, orderBy: [{ field: { fieldPath: 'next' } }], limit } })).filter((x) => x.document).map((x) => tidy(x.document)),
     // Only if nobody changed it meanwhile, so two runs can never both send
     claim: async (doc, next) => { try { return await call(`/push/${doc.id}?updateMask.fieldPaths=next&currentDocument.updateTime=${encodeURIComponent(doc.updateTime)}`, 'PATCH', { fields: { next: next === null ? { nullValue: null } : { integerValue: String(next) } } }); } catch (e) { if ([400, 404, 409, 412].includes(e.status)) return null; throw e; } },
+    // Changes only the named fields
+    patch: (path, o) => call(`/${path}?` + Object.keys(o).map((k) => 'updateMask.fieldPaths=' + k).join('&'), 'PATCH', { fields: Object.fromEntries(Object.entries(o).map(([k, v]) => [k, wrap(v)])) }),
     dropPhone: (uid, key) => call(`/push/${uid}?updateMask.fieldPaths=${encodeURIComponent('subs.`' + key.replace(/[^\w-]/g, '') + '`')}&currentDocument.exists=true`, 'PATCH', { fields: {} })
   };
 }

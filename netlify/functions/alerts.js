@@ -3,7 +3,12 @@ const { whoIs } = require('../lib/signin.js'), { account, alertKeys, database, s
 const reply = (statusCode, body) => ({ statusCode, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' }, body: JSON.stringify(body) });
 exports.handler = async (event) => {
   const a = account();
-  if (event.httpMethod === 'GET') return reply(200, a ? { ready: true, key: alertKeys(a).publicKey } : { ready: false });
+  if (event.httpMethod === 'GET') {
+    if (!a) return reply(200, { ready: false });
+    // When the sender last ran, as counts only
+    let lastRun = null; try { const d = await database(a).get('system/reminders'); lastRun = d && d.data; } catch (e) { lastRun = { error: e.message }; }
+    return reply(200, { ready: true, key: alertKeys(a).publicKey, lastRun });
+  }
   if (event.httpMethod !== 'POST') return reply(405, { error: 'Use GET or POST.' });
   if (!a) return reply(503, { error: 'Reminders are not set up on the server yet.' });
   try {

@@ -133,7 +133,7 @@
   }
 
   // ---------- food
-  const freshFood = (meal) => ({ meal: meal || (S.date === S.today ? C.mealAt(new Date()) : 'Dinner'), method: 'photo', item: null, qty: 1, q: '', edit: false, text: '' });
+  const freshFood = (meal) => ({ meal: meal || (S.date === S.today ? C.mealAt(new Date()) : 'Dinner'), method: 'scan', item: null, qty: 1, q: '', edit: false, text: '' });
   function food() {
     const f = S.food || (S.food = freshFood()), u = C.usual(S.profile, S.foods, f.meal);
     const uc = u && C.totals(u.items.map((i) => ({ ...C.scale(i, i.qty || 1) })));
@@ -141,12 +141,13 @@
       <div class="chips even">${C.MEALS.map((m) => chip('meal', m, m, f.meal === m)).join('')}</div></div></div>
     <main class="wrap">${err()}
     ${u && !f.item ? `<section class="card row" style="flex-direction:row"><div class="stack grow"><h2>${u.chosen ? 'Usual ' : 'Frequent '}${f.meal.toLowerCase()}</h2><span class="soft">${esc(u.name)}, ${fmt(uc.cal)} cal</span></div><button class="btn sun" data-a="addUsual">Add</button></section>` : ''}
-    ${f.item ? itemCard(f) : `<section class="card"><div class="tabs">${[['photo', 'Photo'], ['scan', 'Scan'], ['text', 'Describe']].map(([k, n]) => `<button data-a="method" data-v="${k}" aria-pressed="${f.method === k}">${n}</button>`).join('')}</div>${method(f)}</section>`}
+    ${f.item ? itemCard(f) : `<section class="card"><div class="tabs">${[['scan', 'Scan'], ['photo', 'Photo'], ['text', 'Describe']].map(([k, n]) => `<button data-a="method" data-v="${k}" aria-pressed="${f.method === k}">${n}</button>`).join('')}</div>${method(f)}</section>`}
     <section class="card" style="padding-bottom:6px;gap:6px"><h2>My foods</h2>${S.foods.length ? `<input id="q" type="search" aria-label="Search my foods and meals" placeholder="Search foods and meals" value="${esc(f.q)}" autocomplete="off">` : ''}<div id="found">${foundList(f.q)}</div></section><button class="btn wide line" data-a="go" data-v="day">See ${S.date === S.today ? "today's" : "this day's"} food</button></main>`;
   }
   function method(f) {
     if (S.busy) return `<div class="shot" role="status" style="cursor:default">${S.busy === 'code' ? 'Looking it up' : 'Working out the numbers'}</div>`;
     if (f.method === 'photo') return `<label class="shot">${svg('M4 8 H7.5 L9 5.5 H15 L16.5 8 H20 V19 H4 Z M12 16.5 A3.3 3.3 0 1 0 12 9.9 A3.3 3.3 0 1 0 12 16.5', 40, 1.8)}Take a photo of your food<input type="file" accept="image/*" data-c="photo" aria-label="Take or choose a photo of your food"></label>`;
+    if (f.method === 'scan' && f.rest) return `<button class="shot" data-a="method" data-v="scan">${svg('M4 5 V19 M8 5 V19 M11 5 V19 M15 5 V19 M17 5 V19 M20 5 V19', 40, 1.8)}Scan another</button>`;
     if (f.method === 'scan') return `<div class="view"><video id="cam" playsinline muted autoplay></video><i></i></div><p class="soft" style="text-align:center">Fill the box with the barcode</p><form data-f="code" class="row"><input id="code" inputmode="numeric" autocomplete="off" aria-label="Barcode number" placeholder="Or type the number"><button class="btn">Look up</button></form>${f.missing ? `<div class="warn">No food found for ${esc(f.missing)}. Photograph its nutrition label and I'll remember it for next time.</div><label class="btn sun wide" style="position:relative;overflow:hidden">Photograph the label<input type="file" accept="image/*" data-c="label" aria-label="Photograph the nutrition label" style="position:absolute;inset:0;opacity:0;height:100%"></label>` : ''}`;
     return `<form data-f="text" style="display:flex;flex-direction:column;gap:12px"><label class="field">What did you eat?<textarea id="desc" maxlength="500" placeholder="Two eggs and a slice of toast with butter">${esc(f.text)}</textarea></label><button class="btn sun wide">Estimate it</button></form>`;
   }
@@ -171,7 +172,7 @@
   function foundList(q) {
     if (!S.foods.length) return '<p class="soft" style="padding-bottom:12px">Everything you log is saved here, so next time it takes one tap.</p>';
     const hits = C.findFoods(S.foods, q).slice(0, q.trim() ? 25 : 8);
-    if (!hits.length) return '<p class="soft" style="padding:10px 0 14px">Nothing saved by that name yet. Add it by photo, scan or description and it will be here next time.</p>';
+    if (!hits.length) return '<p class="soft" style="padding:10px 0 14px">Nothing saved by that name yet. Add it by scan, photo or description and it will be here next time.</p>';
     return hits.map((x) => `<div class="item"><button class="stack grow" data-a="openFood" data-v="${esc(x.id)}" style="border:0;background:none;padding:0;text-align:left;min-height:44px;justify-content:center"><b>${esc(x.name)}</b><span>${fmt(x.cal)} cal, ${esc(x.items ? x.items.length + ' foods' : x.per)}</span></button><button class="add" data-a="quick" data-v="${esc(x.id)}" aria-label="Add ${esc(x.name)}">${svg('M12 4 V20 M4 12 H20', 20, 2.6)}</button></div>`).join('');
   }
   function dayFoods() {
@@ -231,9 +232,17 @@
     if (!n.length) return w.mode === 'times' ? 'Add a time to get your first reminder.' : 'Pick an end time that is later than the start.';
     return `${n.length} ${n.length === 1 ? 'reminder' : 'reminders'} a day${w.mode === 'every' ? ', the last at ' + R.clock(n[n.length - 1]) : ''}. They stop once you reach your goal. Changes here save right away.`;
   }
+  const dayWord = (ms) => { const d = C.dateStr(new Date(ms)); return d === S.today ? 'today' : d === C.addDays(S.today, 1) ? 'tomorrow' : d === C.addDays(S.today, -1) ? 'yesterday' : short(d); };
+  const clockAt = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const nextText = () => { const n = R.nextAt(R.slotsFor(S.profile, S.goals), zone(), Date.now()); return n ? `Next check: ${dayWord(n)} at ${clockAt(n)}.` : 'No reminder times are set yet.'; };
+  function lastText() {
+    const l = S.push && S.push.last; if (!l || !l.at) return '';
+    const t = `${l.time ? R.clock(l.time) : clockAt(l.at)} ${dayWord(l.at)}`;
+    return { sent: `Last one: ${t}, sent.`, quiet: `Last one: ${t}, not sent because you were on pace or already done.`, failed: `Last one: ${t}, but it couldn't reach this phone. Turn alerts off and on again.`, late: `Last one: ${t}, skipped because it was running too late.` }[l.what] || '';
+  }
   function remCards() {
     const w = waterNow(), h = Math.floor(w.gap / 60), m = w.gap % 60, on = pushOn();
-    const alerts = on ? '<p>Alerts are on for this phone.</p><div class="row"><button class="btn grow" data-a="testPush">Send a test</button><button class="btn line grow" data-a="pushOff">Turn off</button></div>'
+    const alerts = on ? `<div class="stack"><p>Alerts are on for this phone.</p><p class="soft">${esc(nextText())}</p>${lastText() ? `<p class="soft">${esc(lastText())}</p>` : ''}</div>` + '<div class="row"><button class="btn grow" data-a="testPush">Send a test</button><button class="btn line grow" data-a="pushOff">Turn off</button></div>'
       : isPhoneTab() ? '<p>On an iPhone, alerts only work from the Home Screen. In Safari, tap Share, then Add to Home Screen, and open Stone by Stone from there.</p>'
       : !canPush() ? "<p>This browser can't show alerts.</p>"
       : Notification.permission === 'denied' ? '<p>Alerts are blocked for this app. Turn them on in your phone settings under Notifications, then come back.</p>'
@@ -267,7 +276,7 @@
   // Keeps the server's list of times matching the goals and settings
   function syncPush() {
     clearTimeout(syncT);
-    syncT = setTimeout(() => { if (!S.user || !S.profile || !S.goalsIn || !S.push || !Object.keys(S.push.subs || {}).length) return; const n = schedule(); if (String(n.slots) !== String(S.push.slots) || n.tz !== S.push.tz) pushDoc().set(n, { merge: true }).catch(fail); }, 400);
+    syncT = setTimeout(() => { if (!S.user || !S.profile || !S.goalsIn || !S.push || !Object.keys(S.push.subs || {}).length) return; const n = schedule(); if (String(n.slots) !== String(S.push.slots) || n.tz !== S.push.tz || (n.next && !S.push.next)) pushDoc().set(n, { merge: true }).catch(fail); }, 400);
   }
   let checkedPhone = false;
   function checkPhone() { if (checkedPhone || !pushOn()) return; checkedPhone = true; signUpPhone().catch((e) => console.error(e)); }
@@ -527,8 +536,8 @@
     undo: () => { $('toast').hidden = true; if (S.undo) S.undo(); S.undo = null; },
     // food
     meal: (v) => { if ($('desc')) S.food.text = $('desc').value; S.food.meal = v; render(); },
-    method: (v) => { if ($('desc')) S.food.text = $('desc').value; S.food.method = v; S.food.missing = null; S.err = ''; render(); },
-    dropItem: () => { S.food.item = null; S.food.edit = false; render(); },
+    method: (v) => { if ($('desc')) S.food.text = $('desc').value; S.food.method = v; S.food.rest = false; S.food.missing = null; S.err = ''; render(); },
+    dropItem: () => { S.food.item = null; S.food.rest = true; S.food.edit = false; render(); },
     qty: (v) => { S.food.qty = Math.min(20, Math.max(0.5, S.food.qty + +v)); render(); },
     startEdit: () => { S.food.edit = true; render(); }, stopEdit: () => { S.food.edit = false; S.err = ''; render(); },
     saveEdit: () => { const n = { cal: numIn('e-cal', 20000), p: numIn('e-p', 2000), c: numIn('e-c', 2000), f: numIn('e-f', 2000) }; if (!val('e-name') || n.cal === null || Object.values(n).some(Number.isNaN)) { S.err = 'Add a name and calories, using numbers only.'; showErr(); return scrollTo(0, 0); } const i = S.food.item; Object.assign(i, { name: val('e-name'), cal: Math.round(n.cal), p: n.p || 0, c: n.c || 0, f: n.f || 0, parts: null, fixed: true, src: i.src === 'estimate' ? 'fixed' : i.src }); if ($('e-per')) i.per = val('e-per') || '1 serving'; S.food.edit = false; S.err = ''; render(); },
@@ -539,7 +548,8 @@
       const old = i.foodId ? S.foods.find((x) => x.id === i.foodId) : S.foods.find((x) => !x.items && (i.code ? x.code === i.code : x.name.toLowerCase() === i.name.toLowerCase()));
       const ref = old ? meDoc().collection('foods').doc(old.id) : meDoc().collection('foods').doc();
       ref.set({ name: i.name, brand: i.brand || '', per: i.per || '1 serving', per100: !!i.per100, cal: i.cal, p: i.p || 0, c: i.c || 0, f: i.f || 0, src: i.src, code: i.code || (old && old.code) || '', ...(i.per100 ? { lastGrams: f.grams } : {}), uses: FV.increment(1), last: Date.now(), meals: { [meal]: FV.increment(1) } }, { merge: true }).catch(fail);
-      S.food = freshFood(meal); S.err = ''; render(); scrollTo(0, 0);
+      // Stay on the same tab, with the camera resting so it can't read the same barcode again
+      S.food = { ...freshFood(meal), method: S.food.method, rest: true }; S.err = ''; render(); scrollTo(0, 0);
       added(i.name, meal, () => { unlog(log); (old ? ref.set({ uses: FV.increment(-1), meals: { [meal]: FV.increment(-1) } }, { merge: true }) : ref.delete()).catch(fail); });
     },
     openFood: (id) => { const x = S.foods.find((y) => y.id === id); if (x) openFood(x); },
