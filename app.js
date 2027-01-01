@@ -238,7 +238,7 @@
   function lastText() {
     const l = S.push && S.push.last; if (!l || !l.at) return '';
     const t = `${l.time ? R.clock(l.time) : clockAt(l.at)} ${dayWord(l.at)}`;
-    return { sent: `Last one: ${t}, sent.`, quiet: `Last one: ${t}, not sent because you were on pace or already done.`, failed: `Last one: ${t}, but it couldn't reach this phone. Turn alerts off and on again.`, late: `Last one: ${t}, skipped because it was running too late.` }[l.what] || '';
+    return { sent: `Last one: ${t}, sent.`, quiet: `Last one: ${t}, not sent because you were on pace or already done.`, failed: `Last one: ${t}, but it didn't reach this phone${l.why ? ' (code ' + l.why + ')' : ''}.`, late: `Last one: ${t}, skipped because it was running too late.` }[l.what] || '';
   }
   function remCards() {
     const w = waterNow(), h = Math.floor(w.gap / 60), m = w.gap % 60, on = pushOn();

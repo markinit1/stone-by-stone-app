@@ -41,20 +41,25 @@ function database(a) {
 // Alerts may only go to the real phone and browser alert services
 const SERVICES = [/^[\w.-]+\.push\.apple\.com$/, /^fcm\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^[\w.-]+\.notify\.windows\.com$/];
 const okService = (u) => { try { const x = new URL(u); return x.protocol === 'https:' && !x.port && SERVICES.some((s) => s.test(x.hostname)); } catch (e) { return false; } };
+// Apple only accepts a Topic that is valid base64url, so its length matters: "test" passed while "water" and "goals" (5 letters) were refused
+const topic = (tag) => Buffer.from(tag).toString('base64url').padEnd(16, 'A').slice(0, 16);
 async function send(a, db, uid, subs, msgs) {
   const k = alertKeys(a); let sent = 0; const problems = [];
   for (const [key, s] of Object.entries(subs || {}).slice(0, 6)) {
     if (!s || !okService(s.endpoint) || !s.p256dh || !s.auth) continue;
     for (const m of msgs) {
       try {
-        await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, JSON.stringify(m), { vapidDetails: { subject: 'https://stonebystone-app.netlify.app', ...k }, TTL: 2400, urgency: 'high', topic: m.tag, timeout: 8000 });
+        const to = { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, text = JSON.stringify(m), how = { vapidDetails: { subject: 'https://stonebystone-app.netlify.app', ...k }, TTL: 2400, urgency: 'high', timeout: 8000 };
+        // The Topic only tidies up undelivered alerts, so never lose an alert over it
+        try { await webpush.sendNotification(to, text, { ...how, topic: topic(m.tag) }); }
+        catch (e) { if (e.statusCode !== 400) throw e; problems.push('label refused'); console.error('label refused:', String(e.body).slice(0, 200)); await webpush.sendNotification(to, text, how); }
         sent++;
       } catch (e) {
-        problems.push(e.statusCode || e.code || 'error');
+        problems.push(e.statusCode || e.code || 'error'); console.error('alert refused:', e.statusCode || e.code, String(e.body || e.message).slice(0, 200));
         if (e.statusCode === 404 || e.statusCode === 410) { await db.dropPhone(uid, key).catch(() => {}); break; }
       }
     }
   }
   return { sent, problems };
 }
-module.exports = { account, alertKeys, database, send, okService };
+module.exports = { account, alertKeys, database, send, okService, topic };
