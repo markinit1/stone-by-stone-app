@@ -56,5 +56,12 @@
     else if (open.length) { const n = open.map((g) => g.name); out.push({ title: open.length + ' stones are waiting', body: n.slice(0, -1).join(', ') + ' and ' + n[n.length - 1], tag: 'goals' }); }
     return out;
   }
-  root.Reminders = { WATER, mins, hhmm, valid, round15, clock, waterPlan, waterSlots, slotsFor, local, moment, nextAt, dueSlots, messages };
+  // What a time was for, and why nothing was sent: done, off or pace
+  function about(profile, goals, days, { date, time }) {
+    const names = [], why = [], wg = goals.find((g) => g.kind === 'water');
+    if (wg && waterSlots(waterPlan(profile)).includes(time)) { names.push(wg.name || 'Water'); why.push((+((days[date] || {}).water) || 0) >= wg.count ? 'done' : 'pace'); }
+    goals.filter((g) => canRemind(g) && g.remind === time).forEach((g) => { names.push(g.name); why.push(C.goalState(g, date, days).off ? 'off' : 'done'); });
+    return { names: names.join(', ').slice(0, 120), why: [...new Set(why)].length === 1 ? why[0] : '' };
+  }
+  root.Reminders = { WATER, mins, hhmm, valid, round15, clock, waterPlan, waterSlots, slotsFor, local, moment, nextAt, dueSlots, messages, about };
 })(typeof window === 'undefined' ? globalThis : window);

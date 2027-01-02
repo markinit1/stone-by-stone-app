@@ -1,6 +1,6 @@
 // Network first: a new deploy shows up right away, and the saved copy is only for being offline.
 // Raise the number on every deploy.
-const CACHE = 'sbs-v5';
+const CACHE = 'sbs-v6';
 const SHELL = ['/', '/style.css', '/core.js', '/reminders.js', '/food.js', '/scanner.js', '/app.js', '/manifest.json', '/icons/icon-192.png', '/vendor/firebase-app-compat.js', '/vendor/firebase-auth-compat.js', '/vendor/firebase-firestore-compat.js'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });

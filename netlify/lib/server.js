@@ -21,7 +21,7 @@ async function token(a) {
   const d = await r.json(); tok = d.access_token; tokUntil = Date.now() + (d.expires_in - 120) * 1000; return tok;
 }
 const plain = (v) => ('mapValue' in v ? fields(v.mapValue.fields) : 'arrayValue' in v ? (v.arrayValue.values || []).map(plain) : 'integerValue' in v ? Number(v.integerValue) : 'nullValue' in v ? null : Object.values(v)[0]);
-const wrap = (v) => (v === null ? { nullValue: null } : typeof v === 'number' ? { integerValue: String(Math.round(v)) } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, wrap(x)])) } } : { stringValue: String(v) });
+const wrap = (v) => (v === null ? { nullValue: null } : Array.isArray(v) ? { arrayValue: { values: v.map(wrap) } } : typeof v === 'number' ? { integerValue: String(Math.round(v)) } : typeof v === 'object' ? { mapValue: { fields: Object.fromEntries(Object.entries(v).map(([k, x]) => [k, wrap(x)])) } } : { stringValue: String(v) });
 const fields = (f) => Object.fromEntries(Object.entries(f || {}).map(([k, v]) => [k, plain(v)]));
 const tidy = (d) => ({ id: d.name.split('/').pop(), updateTime: d.updateTime, data: fields(d.fields) });
 function database(a) {

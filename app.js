@@ -235,14 +235,14 @@
   const dayWord = (ms) => { const d = C.dateStr(new Date(ms)); return d === S.today ? 'today' : d === C.addDays(S.today, 1) ? 'tomorrow' : d === C.addDays(S.today, -1) ? 'yesterday' : short(d); };
   const clockAt = (ms) => new Date(ms).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
   const nextText = () => { const n = R.nextAt(R.slotsFor(S.profile, S.goals), zone(), Date.now()); return n ? `Next check: ${dayWord(n)} at ${clockAt(n)}.` : 'No reminder times are set yet.'; };
-  function lastText() {
-    const l = S.push && S.push.last; if (!l || !l.at) return '';
-    const t = `${l.time ? R.clock(l.time) : clockAt(l.at)} ${dayWord(l.at)}`;
-    return { sent: `Last one: ${t}, sent.`, quiet: `Last one: ${t}, not sent because you were on pace or already done.`, failed: `Last one: ${t}, but it didn't reach this phone${l.why ? ' (code ' + l.why + ')' : ''}.`, late: `Last one: ${t}, skipped because it was running too late.` }[l.what] || '';
+  function history() {
+    const l = S.push ? S.push.log || (S.push.last ? [S.push.last] : []) : []; if (!l.length) return '';
+    const say = (x) => ({ sent: 'Sent', quiet: 'Not sent, ' + ({ done: 'already done', off: 'day off', pace: 'on pace' }[x.why] || 'on pace or already done'), failed: 'Not delivered' + (x.why ? ' (code ' + x.why + ')' : ''), late: 'Skipped, running too late', retry: 'Trouble sending, trying again' }[x.what] || x.what);
+    return `<div class="stack" style="gap:8px;border-top:1px solid var(--line);padding-top:12px"><b>Recent reminders</b>${l.slice(0, 6).map((x) => `<div class="row" style="align-items:flex-start"><span class="stack"><span>${esc(x.names || 'Reminder')}</span><span class="soft">${esc(say(x))}</span></span><span class="soft" style="flex:none">${esc((dayWord(x.at) === 'today' ? '' : dayWord(x.at) + ' ') + (x.time ? R.clock(x.time) : clockAt(x.at)))}</span></div>`).join('')}</div>`;
   }
   function remCards() {
     const w = waterNow(), h = Math.floor(w.gap / 60), m = w.gap % 60, on = pushOn();
-    const alerts = on ? `<div class="stack"><p>Alerts are on for this phone.</p><p class="soft">${esc(nextText())}</p>${lastText() ? `<p class="soft">${esc(lastText())}</p>` : ''}</div>` + '<div class="row"><button class="btn grow" data-a="testPush">Send a test</button><button class="btn line grow" data-a="pushOff">Turn off</button></div>'
+    const alerts = on ? `<div class="stack"><p>Alerts are on for this phone.</p><p class="soft">${esc(nextText())}</p></div>` + '<div class="row"><button class="btn grow" data-a="testPush">Send a test</button><button class="btn line grow" data-a="pushOff">Turn off</button></div>' + history()
       : isPhoneTab() ? '<p>On an iPhone, alerts only work from the Home Screen. In Safari, tap Share, then Add to Home Screen, and open Stone by Stone from there.</p>'
       : !canPush() ? "<p>This browser can't show alerts.</p>"
       : Notification.permission === 'denied' ? '<p>Alerts are blocked for this app. Turn them on in your phone settings under Notifications, then come back.</p>'
@@ -263,7 +263,7 @@
     const r = await fetch('/.netlify/functions/alerts', { cache: 'no-store' }), d = await r.json();
     if (!d.ready) throw new Error('say:Reminders are not set up on the server yet.');
     const reg = await navigator.serviceWorker.ready; let sub = await reg.pushManager.getSubscription();
-    const same = sub && sub.options && sub.options.applicationServerKey && String(new Uint8Array(sub.options.applicationServerKey)) === String(bytes(d.key));
+    const has = sub && sub.options && sub.options.applicationServerKey, same = sub && (!has || String(new Uint8Array(sub.options.applicationServerKey)) === String(bytes(d.key)));
     if (sub && !same) { await sub.unsubscribe(); sub = null; }
     if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(d.key) });
     const j = sub.toJSON(), old = S.push && S.push.subs && S.push.subs[device];
@@ -271,7 +271,10 @@
     await pushDoc().set({ ...schedule(), subs: { [device]: { endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth } } }, { merge: true });
   }
   const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Los_Angeles';
-  const schedule = () => { const slots = R.slotsFor(S.profile, S.goals), tz = zone(); return { slots, tz, next: R.nextAt(slots, tz, Date.now()) }; };
+  const schedule = () => { const slots = R.slotsFor(S.profile, S.goals), tz = zone(), now = Date.now(), was = S.push && S.push.next;
+    // A reminder the server is about to send must not be skipped by a change made this minute
+    const waiting = was && was <= now && now - was < 40 * 60000 && slots.some((t) => R.local(was, tz).time === t);
+    return { slots, tz, next: waiting ? was : R.nextAt(slots, tz, now) }; };
   let syncT;
   // Keeps the server's list of times matching the goals and settings
   function syncPush() {
